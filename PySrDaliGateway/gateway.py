@@ -519,12 +519,12 @@ class DaliGateway:
             Tuple[str, str],
         ],
     ) -> None:
-        """Queue callbacks for batched dispatch to prevent event loop overload.
+        """Dispatch panel events individually and batch state updates.
 
         Smart merging: same device + same listener merges dict fields,
         keeping latest value for each field. Non-dict types are replaced.
         """
-        listeners = self._device_listeners.get(event_type, {}).get(dev_id, [])
+        listeners = tuple(self._device_listeners.get(event_type, {}).get(dev_id, ()))
         if not listeners:
             return
 
@@ -532,6 +532,12 @@ class DaliGateway:
         if self._loop is None or not self._loop.is_running():
             for listener in listeners:
                 listener(data)
+            return
+
+        # Button interactions must not be merged with subsequent events.
+        if event_type is CallbackEventType.PANEL_STATUS:
+            for listener in listeners:
+                self._loop.call_soon_threadsafe(listener, data)
             return
 
         with self._callback_lock:
